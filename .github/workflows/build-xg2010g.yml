@@ -69,18 +69,18 @@ jobs:
           ./scripts/kconfig.pl + "configs/an7581.config" configs/release.config > .config
           # 只编 gemtek_xg2010g, 其余 an7581 设备全关 (省一半以上构建时间)
           sed -i -E '/gemtek_xg2010g/!s/^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_([A-Za-z0-9_.+-]+)=y$/# CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_\1 is not set/' .config
-          # ── dae（本体 + LuCI 面板）与其 eBPF 依赖；honk 一律不进镜像 ──
-          for k in dae dae-geoip dae-geosite luci-app-dae \
-                   vlmcsd luci-app-vlmcsd luci-app-wol etherwake \
-                   adguardhome luci-app-adguardhome \
+          # ── 本版编进镜像的插件：vlmcsd/wol + dae 的 eBPF 依赖（依赖全留，dae 本体不编）──
+          for k in vlmcsd luci-app-vlmcsd luci-app-wol etherwake \
                    kmod-sched-core kmod-sched-bpf kmod-veth kmod-inet-diag \
                    kmod-netlink-diag kmod-xdp-sockets-diag \
                    v2ray-geoip v2ray-geosite ca-bundle; do
             sed -i "s/^# CONFIG_PACKAGE_$k is not set$/CONFIG_PACKAGE_$k=y/" .config
             grep -q "^CONFIG_PACKAGE_$k=y" .config || echo "CONFIG_PACKAGE_$k=y" >> .config
           done
-          # honk 时代遗留的包必须关掉（没有 honk 的依赖包，也没有 honk 本体）
-          for k in honk luci-app-honk luci-lib-daeuniverse luci-i18n-daeuniverse-zh-cn vmlinux-btf-builtin; do
+          # 本版不编的：dae 全家 + adguardhome + honk 时代遗留包，一律强制关掉
+          for k in dae dae-geoip dae-geosite luci-app-dae daed luci-app-daede \
+                   adguardhome luci-app-adguardhome \
+                   honk luci-app-honk luci-lib-daeuniverse luci-i18n-daeuniverse-zh-cn vmlinux-btf-builtin; do
             sed -i "s/^CONFIG_PACKAGE_$k=y$/# CONFIG_PACKAGE_$k is not set/" .config
           done
           # dae 的 eBPF 需要 BPF/XDP 内核开关；NET_CLS_ACT 供 tproxy 使用
@@ -90,10 +90,14 @@ jobs:
           make defconfig
           echo "── 本次构建的设备 ──"
           grep -E '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_[A-Za-z0-9_.+-]+=y$' .config
-          echo "── dae / vlmcsd / wol / adguardhome 是否被选中 (必须有输出) ──"
-          grep -E '^CONFIG_PACKAGE_(dae|dae-geoip|dae-geosite|luci-app-dae|vlmcsd|luci-app-vlmcsd|luci-app-wol|etherwake|adguardhome|luci-app-adguardhome)=y$' .config || { echo "ERROR: 目标插件未被选中"; exit 1; }
-          echo "── honk 必须全部关掉 (不该有输出) ──"
-          grep -E '^CONFIG_PACKAGE_(honk|luci-app-honk|luci-lib-daeuniverse|vmlinux-btf-builtin)=y$' .config && { echo "ERROR: honk 相关包仍在 .config 里"; exit 1; } || echo "OK: honk 全关"
+          echo "── vlmcsd / wol 是否被选中 (必须有输出) ──"
+          grep -E '^CONFIG_PACKAGE_(vlmcsd|luci-app-vlmcsd|luci-app-wol|etherwake)=y$' .config || { echo "ERROR: 目标插件未被选中"; exit 1; }
+          echo "── dae / adguardhome / honk 必须全部关掉 (不该有输出) ──"
+          if grep -E '^CONFIG_PACKAGE_(dae|dae-geoip|dae-geosite|luci-app-dae|daed|luci-app-daede|adguardhome|luci-app-adguardhome|honk|luci-app-honk|luci-lib-daeuniverse|vmlinux-btf-builtin)=y$' .config; then
+            echo "ERROR: 本版不该编的包仍在 .config 里"; exit 1
+          else
+            echo "OK: dae / adguardhome / honk 全关"
+          fi
           echo "── dae 依赖与内核前提 (应有输出) ──"
           grep -E '^CONFIG_(PACKAGE_(kmod-sched-core|kmod-sched-bpf|kmod-veth|kmod-inet-diag|kmod-netlink-diag|kmod-xdp-sockets-diag|v2ray-geoip|v2ray-geosite|ca-bundle)|KERNEL_(XDP_SOCKETS|XDP_SOCKETS_DIAG|BPF_SYSCALL|BPF_JIT|BPF_EVENTS|DEBUG_INFO_BTF))=y$' .config || { echo "ERROR: dae 依赖缺失"; exit 1; }
 
@@ -117,9 +121,13 @@ jobs:
           [ -n "$man" ] || man=$(find bin/targets/airoha/an7581 -name '*.manifest' | head -1)
           [ -n "$man" ] || { echo "manifest not found"; find bin/targets -maxdepth 3 | head -30; exit 1; }
           echo "使用 manifest: $man"
-          echo "── dae / vlmcsd / wol / adguardhome (本版必须存在) ──"
-          for p in dae dae-geoip dae-geosite luci-app-dae vlmcsd luci-app-vlmcsd luci-app-wol etherwake adguardhome luci-app-adguardhome; do
+          echo "── vlmcsd / wol (本版必须存在) ──"
+          for p in vlmcsd luci-app-vlmcsd luci-app-wol etherwake; do
             grep -qE "^$p[[:space:]]" "$man" && echo "  OK   $p" || { echo "  MISS $p"; exit 1; }
+          done
+          echo "── dae / adguardhome (本版必须不在镜像里) ──"
+          for p in dae dae-geoip dae-geosite luci-app-dae adguardhome luci-app-adguardhome; do
+            if grep -qE "^$p[[:space:]]" "$man"; then echo "  ERROR: $p 仍在镜像里"; exit 1; else echo "  OK   无 $p"; fi
           done
           echo "── honk 必须不在镜像里 ──"
           if grep -qE "^(honk|luci-app-honk|luci-lib-daeuniverse|vmlinux-btf-builtin)[[:space:]]" "$man"; then
@@ -127,14 +135,14 @@ jobs:
           else
             echo "OK: honk 未安装"
           fi
-          echo "── dae 依赖 (本版必须存在) ──"
+          echo "── dae 依赖 (保留，便于以后手动 apk 装 dae/daed) ──"
           for p in kmod-sched-core kmod-sched-bpf kmod-veth kmod-inet-diag kmod-netlink-diag kmod-xdp-sockets-diag v2ray-geoip v2ray-geosite ca-bundle; do
             grep -qE "^$p[[:space:]]" "$man" && echo "  OK   $p" || { echo "  MISS $p"; exit 1; }
           done
-          echo "── dae 二进制与配置是否落进 rootfs ──"
-          for f in usr/bin/dae etc/init.d/dae etc/config/dae; do
+          echo "── dae / adguardhome 的文件不应出现在 rootfs ──"
+          for f in usr/bin/dae usr/bin/adguardhome etc/init.d/dae etc/init.d/adguardhome etc/config/dae etc/adguardhome; do
             R=$(ls -1 build_dir/target-*/root-*/$f 2>/dev/null | head -1)
-            [ -n "$R" ] && echo "  OK   /$f" || { echo "  MISS /$f"; exit 1; }
+            [ -z "$R" ] && echo "  OK   无 /$f" || { echo "  ERROR: /$f 仍在 rootfs"; exit 1; }
           done
           echo "── airoha-xpon (应为 r69 = 带补丁) ──"
           grep -E "^kmod-airoha-xpon[[:space:]]" "$man" || { echo "MISSING kmod-airoha-xpon"; exit 1; }

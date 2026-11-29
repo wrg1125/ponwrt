@@ -21,5 +21,5 @@ printf '%s\n' \
 chmod 755 files/etc/uci-defaults/99-wrg-pppoe.sh
 echo "inject OK: shadow $(wc -l < files/etc/shadow) 行, pppoe defaults 已渲染"
 
-# ── honk 已从固件移除（改用 dae）；节点配置走 /etc/dae/config.dae ──
-echo "honk 不参与本版构建；dae 的节点在 /etc/dae/config.dae（sysupgrade 会保留）"
+# ── 本版不含 honk / dae / adguardhome；代理与 DNS 由 Unraid 上的 sing-box 承担 ──
+echo "本版不编 honk / dae / adguardhome；如需 dae 请刷机后 apk add dae luci-app-dae"
